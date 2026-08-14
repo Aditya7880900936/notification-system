@@ -1,0 +1,51 @@
+syntax = "proto3";
+
+package notification.v1;
+
+option go_package = "github.com/Aditya7880900936/notification-system/gen/notification/v1;notificationv1";
+
+service NotificationService {
+  rpc CreateNotification(CreateNotificationRequest)
+      returns (CreateNotificationResponse);
+}
+
+message CreateNotificationRequest {
+  string recipient_id = 1;
+  string template_id = 2;
+  map<string, string> variables = 3;
+  repeated Channel channels = 4;
+  Priority priority = 5;
+  string scheduled_at = 6;
+}
+
+message CreateNotificationResponse {
+  string notification_id = 1;
+  NotificationStatus status = 2;
+}
+
+enum Channel {
+  CHANNEL_UNSPECIFIED = 0;
+  EMAIL = 1;
+  SMS = 2;
+  PUSH = 3;
+  IN_APP = 4;
+}
+
+enum Priority {
+  PRIORITY_UNSPECIFIED = 0;
+  LOW = 1;
+  NORMAL = 2;
+  HIGH = 3;
+  CRITICAL = 4;
+}
+
+enum NotificationStatus {
+  STATUS_UNSPECIFIED = 0;
+  PENDING = 1;
+  SCHEDULED = 2;
+  PROCESSING = 3;
+  SENT = 4;
+  DELIVERED = 5;
+  FAILED = 6;
+  CANCELLED = 7;
+}
