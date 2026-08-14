@@ -1,0 +1,52 @@
+enum Channel {
+  EMAIL
+  SMS
+  PUSH
+  IN_APP
+}
+
+enum Priority {
+  LOW
+  NORMAL
+  HIGH
+  CRITICAL
+}
+
+enum NotificationStatus {
+  PENDING
+  SCHEDULED
+  PROCESSING
+  SENT
+  DELIVERED
+  FAILED
+  CANCELLED
+}
+
+input NotificationInput {
+  recipientId: ID!
+  templateId: ID!
+  variables: JSON
+  channels: [Channel!]!
+  priority: Priority!
+  scheduledAt: String
+}
+
+type Notification {
+  id: ID!
+  recipientId: ID!
+  templateId: ID!
+  status: NotificationStatus!
+  channels: [Channel!]!
+  priority: Priority!
+  scheduledAt: String
+}
+
+type Query {
+  notification(id: ID!): Notification
+}
+
+type Mutation {
+  createNotification(input: NotificationInput!): Notification!
+}
+
+scalar JSON
