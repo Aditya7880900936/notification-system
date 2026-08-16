@@ -14,6 +14,21 @@ type NotificationRepository struct {
 	db *Postgres
 }
 
+type Notification struct {
+	ID           string
+	RecipientID  string
+	TemplateID   string
+	Variables    map[string]string
+	Channels     []int32
+	Priority     int32
+	Status       int32
+	Attempts     int32
+	ErrorMessage *string
+	ScheduledAt  *time.Time
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
 func NewNotificationRepository(db *Postgres) *NotificationRepository {
 	return &NotificationRepository{
 		db: db,
@@ -76,6 +91,64 @@ func (r *NotificationRepository) Create(
 	}
 
 	return nil
+}
+
+func (r *NotificationRepository) Get(
+	ctx context.Context,
+	id string,
+) (*Notification, error) {
+	var notification Notification
+	var variables []byte
+	var channels []byte
+
+	err := r.db.Pool.QueryRow(
+		ctx,
+		`
+		SELECT
+			id,
+			recipient_id,
+			template_id,
+			variables,
+			channels,
+			priority,
+			status,
+			attempts,
+			error_message,
+			scheduled_at,
+			created_at,
+			updated_at
+		FROM notifications
+		WHERE id = $1
+		`,
+		uuid.MustParse(id),
+	).Scan(
+		&notification.ID,
+		&notification.RecipientID,
+		&notification.TemplateID,
+		&variables,
+		&channels,
+		&notification.Priority,
+		&notification.Status,
+		&notification.Attempts,
+		&notification.ErrorMessage,
+		&notification.ScheduledAt,
+		&notification.CreatedAt,
+		&notification.UpdatedAt,
+	)
+
+	if err != nil {
+		return nil, fmt.Errorf("get notification: %w", err)
+	}
+
+	if err := json.Unmarshal(variables, &notification.Variables); err != nil {
+		return nil, fmt.Errorf("unmarshal variables: %w", err)
+	}
+
+	if err := json.Unmarshal(channels, &notification.Channels); err != nil {
+		return nil, fmt.Errorf("unmarshal channels: %w", err)
+	}
+
+	return &notification, nil
 }
 
 func (r *NotificationRepository) UpdateStatus(

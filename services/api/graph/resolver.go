@@ -1,8 +1,11 @@
 package graph
 
-// This file will not be regenerated automatically.
-//
-// It serves as dependency injection for your app, add any dependencies you require
-// here.
+import (
+	notificationdb "github.com/Aditya7880900936/notification-system/internal/db"
+	notificationkafka "github.com/Aditya7880900936/notification-system/internal/kafka"
+)
 
-type Resolver struct{}
+type Resolver struct {
+	DB       *notificationdb.NotificationRepository
+	Producer *notificationkafka.Producer
+}

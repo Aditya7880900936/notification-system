@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"os"
@@ -10,11 +11,17 @@ import (
 	"github.com/99designs/gqlgen/graphql/handler/lru"
 	"github.com/99designs/gqlgen/graphql/handler/transport"
 	"github.com/99designs/gqlgen/graphql/playground"
+	notificationdb "github.com/Aditya7880900936/notification-system/internal/db"
+	notificationkafka "github.com/Aditya7880900936/notification-system/internal/kafka"
 	"github.com/Aditya7880900936/notification-system/services/api/graph"
 	"github.com/vektah/gqlparser/v2/ast"
 )
 
-const defaultPort = "8081"
+const (
+	defaultPort   = "8081"
+	defaultDBURL  = "postgres://notification:notification@localhost:5432/notifications"
+	defaultBroker = "localhost:9092"
+)
 
 func main() {
 	port := os.Getenv("PORT")
@@ -22,7 +29,44 @@ func main() {
 		port = defaultPort
 	}
 
-	srv := handler.New(graph.NewExecutableSchema(graph.Config{Resolvers: &graph.Resolver{}}))
+	dbURL := os.Getenv("DATABASE_URL")
+	if dbURL == "" {
+		dbURL = defaultDBURL
+	}
+
+	broker := os.Getenv("KAFKA_BROKER")
+	if broker == "" {
+		broker = defaultBroker
+	}
+
+	ctx := context.Background()
+
+	db, err := notificationdb.NewPostgres(ctx, dbURL)
+	if err != nil {
+		log.Fatalf("failed to connect to postgres: %v", err)
+	}
+	defer db.Close()
+
+	repository := notificationdb.NewNotificationRepository(db)
+
+	producer := notificationkafka.NewProducer(
+		broker,
+		"notifications",
+	)
+	defer producer.Close()
+
+	resolver := &graph.Resolver{
+		DB:       repository,
+		Producer: producer,
+	}
+
+	srv := handler.New(
+		graph.NewExecutableSchema(
+			graph.Config{
+				Resolvers: resolver,
+			},
+		),
+	)
 
 	srv.AddTransport(transport.Options{})
 	srv.AddTransport(transport.GET{})
@@ -35,9 +79,16 @@ func main() {
 		Cache: lru.New[string](100),
 	})
 
-	http.Handle("/", playground.Handler("GraphQL playground", "/query"))
+	http.Handle(
+		"/",
+		playground.Handler("GraphQL playground", "/query"),
+	)
 	http.Handle("/query", srv)
 
-	log.Printf("connect to http://localhost:%s/ for GraphQL playground", port)
+	log.Printf(
+		"connect to http://localhost:%s/ for GraphQL playground",
+		port,
+	)
+
 	log.Fatal(http.ListenAndServe(":"+port, nil))
 }
