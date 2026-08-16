@@ -6,6 +6,8 @@ import (
 	"log"
 	"time"
 
+	notificationv1 "github.com/Aditya7880900936/notification-system/gen/notification/v1"
+	notificationdb "github.com/Aditya7880900936/notification-system/internal/db"
 	"github.com/Aditya7880900936/notification-system/internal/dlq"
 	notificationevents "github.com/Aditya7880900936/notification-system/internal/events"
 	notification "github.com/Aditya7880900936/notification-system/internal/notification"
@@ -18,15 +20,28 @@ const (
 	topic    = "notifications"
 	group    = "notification-workers"
 	dlqTopic = "notifications.dlq"
+
+	databaseURL = "postgres://notification:notification@localhost:5432/notifications"
 )
 
 func main() {
+	ctx := context.Background()
+
+	// PostgreSQL connection.
+	database, err := notificationdb.NewPostgres(ctx, databaseURL)
+	if err != nil {
+		log.Fatalf("failed to connect to postgres: %v", err)
+	}
+	defer database.Close()
+
+	repo := notificationdb.NewNotificationRepository(database)
+
+	// Kafka consumer.
 	reader := kafka.NewReader(kafka.ReaderConfig{
 		Brokers: []string{broker},
 		Topic:   topic,
 		GroupID: group,
 	})
-
 	defer reader.Close()
 
 	dispatcher := notification.NewDispatcher()
@@ -42,7 +57,7 @@ func main() {
 	log.Println("Notification worker started")
 
 	for {
-		message, err := reader.ReadMessage(context.Background())
+		message, err := reader.ReadMessage(ctx)
 		if err != nil {
 			log.Printf("failed to read Kafka message: %v", err)
 			continue
@@ -64,11 +79,36 @@ func main() {
 			event.Channels,
 		)
 
+		// Mark notification as processing.
+		if err := repo.UpdateStatus(
+			ctx,
+			event.NotificationID,
+			int32(notificationv1.NotificationStatus_PROCESSING),
+			nil,
+		); err != nil {
+			log.Printf(
+				"failed to update notification status to PROCESSING: id=%s error=%v",
+				event.NotificationID,
+				err,
+			)
+		}
+
 		err = notificationretry.Do(
-			context.Background(),
+			ctx,
 			retryConfig,
 			func() error {
-				return dispatcher.Dispatch(context.Background(), event)
+				if err := repo.IncrementAttempts(
+					ctx,
+					event.NotificationID,
+				); err != nil {
+					log.Printf(
+						"failed to increment attempts: id=%s error=%v",
+						event.NotificationID,
+						err,
+					)
+				}
+
+				return dispatcher.Dispatch(ctx, event)
 			},
 		)
 
@@ -80,10 +120,22 @@ func main() {
 				err,
 			)
 
-			if dlqErr := dlqPublisher.Publish(
-				context.Background(),
-				event,
-			); dlqErr != nil {
+			errorMessage := err.Error()
+
+			if dbErr := repo.UpdateStatus(
+				ctx,
+				event.NotificationID,
+				int32(notificationv1.NotificationStatus_FAILED),
+				&errorMessage,
+			); dbErr != nil {
+				log.Printf(
+					"failed to update notification status to FAILED: id=%s error=%v",
+					event.NotificationID,
+					dbErr,
+				)
+			}
+
+			if dlqErr := dlqPublisher.Publish(ctx, event); dlqErr != nil {
 				log.Printf(
 					"failed to publish notification to DLQ: id=%s error=%v",
 					event.NotificationID,
@@ -97,6 +149,21 @@ func main() {
 				event.NotificationID,
 			)
 
+			continue
+		}
+
+		// Notification successfully processed.
+		if err := repo.UpdateStatus(
+			ctx,
+			event.NotificationID,
+			int32(notificationv1.NotificationStatus_SENT),
+			nil,
+		); err != nil {
+			log.Printf(
+				"failed to update notification status to SENT: id=%s error=%v",
+				event.NotificationID,
+				err,
+			)
 			continue
 		}
 
