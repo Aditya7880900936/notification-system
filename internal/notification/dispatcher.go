@@ -16,10 +16,16 @@ type Dispatcher struct {
 
 func NewDispatcher() *Dispatcher {
 	emailProvider := notificationprovider.NewMockEmailProvider()
+	smsProvider := notificationprovider.NewMockSMSProvider()
+	pushProvider := notificationprovider.NewMockPushProvider()
+	inAppProvider := notificationprovider.NewMockInAppProvider()
 
 	return &Dispatcher{
 		channels: map[notificationv1.Channel]Channel{
-			notificationv1.Channel_EMAIL: NewEmailChannel(emailProvider),
+			notificationv1.Channel_EMAIL:  NewEmailChannel(emailProvider),
+			notificationv1.Channel_SMS:    NewSMSChannel(smsProvider),
+			notificationv1.Channel_PUSH:   NewPushChannel(pushProvider),
+			notificationv1.Channel_IN_APP: NewInAppChannel(inAppProvider),
 		},
 	}
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
 	"time"
 
@@ -70,6 +71,59 @@ func main() {
 			continue
 		}
 
+		if event.ScheduledAt != "" {
+			scheduledAt, err := time.Parse(time.RFC3339, event.ScheduledAt)
+			if err != nil {
+				log.Printf(
+					"invalid scheduled_at: id=%s error=%v",
+					event.NotificationID,
+					err,
+				)
+
+				errorMessage := fmt.Sprintf("invalid scheduled_at: %v", err)
+
+				_ = repo.UpdateStatus(
+					ctx,
+					event.NotificationID,
+					int32(notificationv1.NotificationStatus_FAILED),
+					&errorMessage,
+				)
+
+				continue
+			}
+
+			if scheduledAt.After(time.Now()) {
+				log.Printf(
+					"notification scheduled: id=%s scheduled_at=%s",
+					event.NotificationID,
+					scheduledAt.Format(time.RFC3339),
+				)
+
+				if err := repo.UpdateStatus(
+					ctx,
+					event.NotificationID,
+					int32(notificationv1.NotificationStatus_SCHEDULED),
+					nil,
+				); err != nil {
+					log.Printf(
+						"failed to update notification status to SCHEDULED: id=%s error=%v",
+						event.NotificationID,
+						err,
+					)
+					continue
+				}
+
+				timer := time.NewTimer(time.Until(scheduledAt))
+
+				select {
+				case <-ctx.Done():
+					timer.Stop()
+					return
+				case <-timer.C:
+				}
+			}
+		}
+
 		log.Printf(
 			"received notification: id=%s recipient=%s template=%s priority=%d channels=%v",
 			event.NotificationID,
@@ -78,6 +132,38 @@ func main() {
 			event.Priority,
 			event.Channels,
 		)
+
+		// Handle scheduled notifications.
+		if event.ScheduledAt != "" {
+			scheduledTime, err := time.Parse(time.RFC3339, event.ScheduledAt)
+			if err != nil {
+				log.Printf(
+					"invalid scheduled_at: id=%s error=%v",
+					event.NotificationID,
+					err,
+				)
+				continue
+			}
+
+			delay := time.Until(scheduledTime)
+
+			if delay > 0 {
+				log.Printf(
+					"notification scheduled: id=%s delay=%s",
+					event.NotificationID,
+					delay,
+				)
+
+				timer := time.NewTimer(delay)
+
+				select {
+				case <-ctx.Done():
+					timer.Stop()
+					return
+				case <-timer.C:
+				}
+			}
+		}
 
 		// Mark notification as processing.
 		if err := repo.UpdateStatus(
